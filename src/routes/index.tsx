@@ -1,6 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAccount } from "@/components/auth-context";
+import { AuthPanel } from "@/components/auth-panel";
+import { AccountMenu } from "@/components/account-menu";
+import { Button } from "@/components/ui/button";
+import { listSavedPosts, savePosts } from "@/lib/library.functions";
+import { cardSchema, type Card } from "@/lib/library";
 import { classifyPosts } from "@/lib/classify.functions";
 import { CATEGORIES, CATEGORY_EMOJI, parseSavedJson, type Category, type SavedPost } from "@/lib/instagram";
 
@@ -18,20 +25,25 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Card = SavedPost & { category: Category; summary: string };
 const BATCH = 40;
 
 function Index() {
+  const { user, loading } = useAccount();
+  const queryClient = useQueryClient();
   const classify = useServerFn(classifyPosts);
+  const save = useServerFn(savePosts);
+  const list = useServerFn(listSavedPosts);
+  const library = useQuery({ queryKey: ["saved-posts", user?.id], enabled: Boolean(user), queryFn: () => list() });
   const fileRef = useRef<HTMLInputElement>(null);
-  const [cards, setCards] = useState<Card[] | null>(null);
+  const cards = user ? library.data ?? null : null;
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState("");
   const [active, setActive] = useState<Category | "전체">("전체");
 
   async function handleFile(file: File) {
+    if (!user || progress) return;
     setError("");
-    setCards(null);
+    setActive("전체");
     let posts: SavedPost[];
     try {
       posts = parseSavedJson(JSON.parse(await file.text()));
@@ -43,8 +55,8 @@ function Index() {
       setError("저장된 게시물을 찾지 못했어요. 'saved_collections.json' 또는 'saved_posts.json' 파일을 올려 주세요.");
       return;
     }
-    const result: Card[] = [];
     setProgress({ done: 0, total: posts.length });
+    try {
     for (let i = 0; i < posts.length; i += BATCH) {
       const chunk = posts.slice(i, i + BATCH);
       const res = await classify({
@@ -61,15 +73,19 @@ function Index() {
         break;
       }
       const map = new Map(res.results.map((r) => [r.id, r]));
+      const result: Card[] = [];
       for (const p of chunk) {
         const r = map.get(p.id);
         const cat = (CATEGORIES as readonly string[]).includes(r?.category ?? "") ? (r?.category as Category) : "기타";
-        result.push({ ...p, category: cat, summary: r?.summary ?? "" });
+        result.push(cardSchema.parse({ ...p, category: cat, summary: r?.summary ?? "" }));
       }
+      await save({ data: { posts: result } });
+      await queryClient.invalidateQueries({ queryKey: ["saved-posts", user.id] });
       setProgress({ done: Math.min(i + BATCH, posts.length), total: posts.length });
-      setCards([...result]);
     }
-    setProgress(null);
+    } catch {
+      setError("정리 또는 저장 중 문제가 생겼어요. 이미 저장된 게시물은 유지됩니다. 파일을 다시 올려 주세요.");
+    } finally { setProgress(null); }
   }
 
   const counts = useMemo(() => {
@@ -82,6 +98,7 @@ function Index() {
 
   return (
     <main className="mx-auto min-h-screen max-w-md px-5 pb-16 pt-8">
+      {user && <AccountMenu disabled={busy} />}
       <header className="mb-6">
         <p className="text-sm font-semibold text-primary">저장정리</p>
         <h1 className="mt-1 text-[1.7rem] font-extrabold leading-tight tracking-tight">
@@ -90,6 +107,8 @@ function Index() {
           AI가 대신 정리해 드려요
         </h1>
       </header>
+
+      {loading ? <p role="status">로그인 확인 중…</p> : !user ? <AuthPanel /> : library.isPending ? <p role="status">내 저장 목록을 불러오고 있어요…</p> : library.isError ? <section className="space-y-3"><p role="alert">저장 목록을 불러오지 못했어요.</p><Button onClick={() => void library.refetch()}>다시 불러오기</Button></section> : <>
 
       <input
         ref={fileRef}
@@ -104,16 +123,16 @@ function Index() {
         }}
       />
 
-      {!cards && !busy && (
+      {(!cards || cards.length === 0) && !busy && (
         <section className="space-y-4">
-          <button
+          <Button
             onClick={() => fileRef.current?.click()}
-            className="bg-brand-gradient w-full rounded-3xl px-6 py-8 text-left text-primary-foreground shadow-lg transition active:scale-[0.98]"
+            className="bg-brand-gradient block h-auto w-full whitespace-normal rounded-3xl px-6 py-8 text-left text-primary-foreground shadow-lg transition active:scale-[0.98]"
           >
             <span className="text-4xl">📂</span>
             <span className="mt-3 block text-xl font-bold">저장 목록 파일 올리기</span>
             <span className="mt-1 block text-sm opacity-90">눌러서 JSON 파일을 선택하세요</span>
-          </button>
+          </Button>
           <div className="rounded-3xl bg-card p-5 shadow-sm">
             <h2 className="font-bold">파일은 어디서 받나요?</h2>
             <ol className="mt-3 space-y-2 text-sm text-muted-foreground">
@@ -145,9 +164,9 @@ function Index() {
         <div className="mb-5 rounded-2xl bg-accent p-4 text-sm text-accent-foreground">
           {error}
           {!busy && (
-            <button onClick={() => fileRef.current?.click()} className="mt-2 block font-bold underline">
+            <Button variant="link" onClick={() => fileRef.current?.click()} className="mt-2 block px-0 font-bold underline">
               다른 파일 올리기
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -158,7 +177,8 @@ function Index() {
             {(["전체", ...CATEGORIES] as const)
               .filter((c) => c === "전체" || counts.get(c))
               .map((c) => (
-                <button
+                <Button
+                  variant="ghost"
                   key={c}
                   onClick={() => setActive(c)}
                   className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${
@@ -167,7 +187,7 @@ function Index() {
                 >
                   {c === "전체" ? "전체" : `${CATEGORY_EMOJI[c]} ${c}`}{" "}
                   <span className="opacity-60">{c === "전체" ? cards.length : counts.get(c)}</span>
-                </button>
+                </Button>
               ))}
           </div>
 
@@ -199,15 +219,17 @@ function Index() {
           </ul>
 
           {!busy && (
-            <button
+            <Button
+              variant="secondary"
               onClick={() => fileRef.current?.click()}
-              className="mt-6 w-full rounded-2xl bg-card py-4 font-bold shadow-sm"
+              className="mt-6 h-auto w-full rounded-2xl bg-card py-4 font-bold shadow-sm"
             >
               다른 파일로 다시 정리하기
-            </button>
+            </Button>
           )}
         </>
       )}
+      </>}
     </main>
   );
 }

@@ -31,3 +31,5 @@ use the editor.
 
 - AI calls go through server functions in src/lib/*.functions.ts using @lovable.dev/ai-gateway; why: keeps the key server-side.
 - Instagram export parsing lives in src/lib/instagram.ts and repairs Latin-1 mojibake; why: Instagram exports encode UTF-8 that way.
+- Store private libraries in owner-scoped Cloud tables and call protected server functions from client queries; why: SSR has no browser bearer session.
+- Keep the main upload surface public with inline authentication and a single root session listener; why: OAuth must return to a public page and account changes must clear private state.

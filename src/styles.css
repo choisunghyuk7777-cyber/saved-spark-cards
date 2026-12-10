@@ -166,3 +166,28 @@
 @utility bg-brand-gradient {
   background-image: linear-gradient(135deg, var(--brand), var(--brand-2));
 }
+
+:root {
+  --google-background: #ffffff;
+  --google-border: #747775;
+  --google-text: #1f1f1f;
+}
+.dark {
+  --google-background: #131314;
+  --google-border: #8e918f;
+  --google-text: #e3e3e3;
+}
+.google-signin {
+  background: var(--google-background);
+  border: 1px solid var(--google-border);
+  color: var(--google-text);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.google-signin:hover {
+  background: var(--google-background);
+  color: var(--google-text);
+}

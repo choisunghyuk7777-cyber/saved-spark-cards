@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { CATEGORIES } from "./instagram";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const Input = z.object({
   posts: z
@@ -12,6 +13,7 @@ const Input = z.object({
 export type Classified = { id: string; category: string; summary: string };
 
 export const classifyPosts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => Input.parse(d))
   .handler(async ({ data }): Promise<{ results: Classified[]; error?: string }> => {
     const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
