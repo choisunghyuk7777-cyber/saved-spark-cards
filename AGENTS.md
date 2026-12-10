@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- AI calls go through server functions in src/lib/*.functions.ts using @lovable.dev/ai-gateway; why: keeps the key server-side.
+- Instagram export parsing lives in src/lib/instagram.ts and repairs Latin-1 mojibake; why: Instagram exports encode UTF-8 that way.
